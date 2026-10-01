@@ -1,0 +1,53 @@
+import streamlit as st
+
+from components.format import source_md
+from research_agent.services.runner import CHECKPOINT_BACKEND
+
+
+def _export_markdown(view) -> str:
+    lines = [f"# {view.question}", "", view.final_answer, "", "## Sources", ""]
+    lines += [f"{i}. [{s.get('title') or s.get('url')}]({s.get('url')})" for i, s in enumerate(view.sources, 1)]
+    return "\n".join(lines)
+
+
+def render(view) -> None:
+    cols = st.columns(4)
+    cols[0].metric("Confidence", f"{view.confidence:.2f}" if view.confidence is not None else "—")
+    cols[1].metric("Sources", len(view.sources))
+    cols[2].metric("Duration", f"{view.duration_s:.0f}s")
+    cols[3].metric("Tokens", f"{view.tokens:,}" if view.tokens else "—")
+
+    tab_answer, tab_sources, tab_details = st.tabs(["Answer", "Sources", "Run details"])
+
+    with tab_answer:
+        with st.container(key="answer"):
+            st.markdown(view.final_answer)
+        left, right, _ = st.columns([1, 1, 3])
+        left.download_button(
+            "Export .md",
+            data=_export_markdown(view),
+            file_name=f"research-{view.thread_id}.md",
+            mime="text/markdown",
+            icon=":material/download:",
+            use_container_width=True,
+        )
+        if view.langsmith_url:
+            right.link_button("View trace", view.langsmith_url, icon=":material/monitoring:", use_container_width=True)
+
+    with tab_sources:
+        if not view.sources:
+            st.caption("No sources were stored for this run.")
+        for i, source in enumerate(view.sources, 1):
+            st.markdown(source_md(i, source), unsafe_allow_html=True)
+            if source.get("content"):
+                with st.expander("Excerpt"):
+                    st.write(source["content"][:700])
+
+    with tab_details:
+        st.markdown(
+            f"- **Run id:** `{view.thread_id}`\n"
+            f"- **Started:** {view.created_at}\n"
+            f"- **Nodes visited:** {' → '.join(view.visited) or '—'}\n"
+            f"- **Checkpoint store:** {CHECKPOINT_BACKEND}\n"
+            f"- **Trace:** {view.langsmith_url or 'Tracing off'}"
+        )
