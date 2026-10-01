@@ -10,6 +10,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 from components import answer_view, progress, review_card, sidebar  # noqa: E402
 from components.styles import inject_css  # noqa: E402
 from research_agent.services import runner  # noqa: E402
+from research_agent.services import maintenance, runner  # noqa: E402
 
 st.set_page_config(page_title="Research agent", page_icon=":material/biotech:", layout="wide")
 
@@ -25,8 +26,10 @@ def _set_question(text: str) -> None:
     st.session_state["question_input"] = text
 
 
-def _queue(thread_id: str, kind: str, decision: dict | None = None) -> None:
-    st.session_state["action"] = {"thread": thread_id, "kind": kind, "decision": decision}
+def _queue(thread_id: str, kind: str, decision: dict | None = None, visited: list | None = None) -> None:
+    st.session_state["action"] = {
+        "thread": thread_id, "kind": kind, "decision": decision, "visited": visited or [],
+    }
 
 
 def _start_new(question: str) -> None:
@@ -69,6 +72,8 @@ def execute(thread_id: str, action: dict) -> None:
     """Run the graph with a live stepper, then rerun to show the stored result."""
     if action["kind"] == "start":
         events, visited = runner.stream_run(thread_id), set()
+    elif action["kind"] == "retry":
+        events, visited = runner.stream_retry(thread_id), set(action["visited"])
     else:
         events = runner.stream_resume(thread_id, action["decision"])
         # A redirect re-runs the researcher and critic; an approve continues from the critic
@@ -101,9 +106,14 @@ def render_run(view: runner.RunView) -> None:
 
     elif view.status in ("failed", "expired"):
         if view.status == "expired":
-            st.warning("This run's paused state was lost when the server restarted, so it can't be resumed.")
+            st.warning("This run's saved state is no longer available, so it can't be resumed.")
         else:
             st.error(view.error or "The run failed.")
+            if view.resumable and st.button(
+                f"Resume from last checkpoint ({view.current_node})", icon=":material/play_arrow:"
+            ):
+                _queue(view.thread_id, "retry", visited=view.visited)
+                st.rerun()
         if st.button("Run this question again", icon=":material/refresh:"):
             _start_new(view.question)
 
@@ -115,6 +125,7 @@ def main() -> None:
         st.stop()
 
     inject_css()
+    maintenance.run_once()  # retention cleanup, once per server process
     thread_id = st.query_params.get("thread")
     sidebar.render(runner.list_runs(), thread_id)
 

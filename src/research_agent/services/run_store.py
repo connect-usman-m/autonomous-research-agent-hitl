@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DB_PATH = "data/runs.db"
+from research_agent.services.database import db_path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -42,7 +42,7 @@ _PLAIN_COLUMNS = {
 
 class RunStore:
     def __init__(self, path: str | os.PathLike | None = None):
-        self.path = Path(path or os.environ.get("RUNS_DB_PATH", DEFAULT_DB_PATH))
+        self.path = Path(path) if path else db_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
             conn.executescript(SCHEMA)
@@ -110,6 +110,10 @@ class RunStore:
         with self._conn() as conn:
             conn.execute(f"UPDATE runs SET {', '.join(sets)} WHERE thread_id = ?", (*values, thread_id))
 
+    def delete(self, thread_id: str) -> None:
+        with self._conn() as conn:
+            conn.execute("DELETE FROM runs WHERE thread_id = ?", (thread_id,))
+    
     def fail_stale_running(self) -> None:
         """Runs still marked 'running' at startup were killed mid-flight."""
         with self._conn() as conn:

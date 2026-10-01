@@ -11,6 +11,7 @@ class ResearchState(TypedDict, total=False):
     needs_human: bool
     human_decision: str | None
     human_feedback: str | None
+    human_decisions: list[dict[str, Any]]
     final_answer: str
     current_node: str
     visited_nodes: list[str]

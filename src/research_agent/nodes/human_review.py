@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from langgraph.types import interrupt
 
 from research_agent.graph.state import ResearchState
@@ -26,13 +28,27 @@ def human_review(state: ResearchState) -> ResearchState:
         ),
     }
 
-    # Graph pauses here; the operator resumes via Command(resume=...)
-    decision_payload = interrupt(triage)
+    # Graph pauses here; the full state is checkpointed until the operator resumes
+    payload = interrupt(triage)
+
+    decision = payload.get("decision", "approve")
+    feedback = payload.get("feedback")
+
+    # Append-only audit trail, so a second review doesn't overwrite the first
+    decisions = list(state.get("human_decisions", [])) + [
+        {
+            "decision": decision,
+            "feedback": feedback,
+            "confidence": state.get("confidence"),
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+    ]
 
     return {
         **state,
-        "human_decision": decision_payload.get("decision", "approve"),
-        "human_feedback": decision_payload.get("feedback"),
+        "human_decision": decision,
+        "human_feedback": feedback,
+        "human_decisions": decisions,
         "current_node": "human_review",
         "visited_nodes": state.get("visited_nodes", []) + ["human_review"],
     }

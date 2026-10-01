@@ -1,7 +1,7 @@
 import streamlit as st
 
 from components.format import source_md
-from research_agent.services.runner import CHECKPOINT_BACKEND
+from research_agent.services.runner import checkpoint_backend
 
 
 def _export_markdown(view) -> str:
@@ -47,7 +47,14 @@ def render(view) -> None:
         st.markdown(
             f"- **Run id:** `{view.thread_id}`\n"
             f"- **Started:** {view.created_at}\n"
+            f"- **Current step:** {view.current_node or '—'}\n"
             f"- **Nodes visited:** {' → '.join(view.visited) or '—'}\n"
-            f"- **Checkpoint store:** {CHECKPOINT_BACKEND}\n"
+            f"- **Checkpoint store:** {checkpoint_backend()}\n"
+            f"- **Checkpoints saved:** {view.checkpoint_count if view.checkpoint_count is not None else '—'}\n"
             f"- **Trace:** {view.langsmith_url or 'Tracing off'}"
         )
+        if view.decisions:
+            st.caption("Human decisions")
+            for d in view.decisions:
+                feedback = f" — {d['feedback']}" if d.get("feedback") else ""
+                st.markdown(f"- `{d['at']}` **{d['decision']}**{feedback}")
