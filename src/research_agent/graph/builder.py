@@ -32,7 +32,7 @@ def build_graph(checkpointer=None):
     builder.add_conditional_edges(
         "human_review",
         route_after_human,
-        {"synthesizer": "synthesizer", "researcher": "researcher"},
+        {"synthesizer": "synthesizer", "planner": "planner"},
     )
     builder.add_edge("synthesizer", END)
 

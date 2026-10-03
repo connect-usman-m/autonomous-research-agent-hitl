@@ -14,16 +14,11 @@ def researcher(state: ResearchState) -> ResearchState:
             "visited_nodes": visited,
         }
 
-    # On a human "redirect", turn the reviewer's guidance into an extra query
-    feedback = state.get("human_feedback")
-    if feedback:
-        queries.append(f"{state.get('question', '')} {feedback}".strip())
-
     raw: list[dict] = []
     for query in queries:
         try:
             raw.extend(search_web(query))
-        except Exception as e:
+        except Exception as e:  # the failed search is already recorded as an error trace
             print(f"[researcher] Tavily error for '{query}': {e}")
 
     # Deduplicate by URL, keep highest score

@@ -8,6 +8,6 @@ def route_after_critic(state: ResearchState) -> Literal["human_review", "synthes
     return "human_review" if state.get("needs_human") else "synthesizer"
 
 
-def route_after_human(state: ResearchState) -> Literal["synthesizer", "researcher"]:
-    """approve -> Synthesizer, redirect -> Researcher (new search pass)."""
-    return "researcher" if state.get("human_decision") == "redirect" else "synthesizer"
+def route_after_human(state: ResearchState) -> Literal["synthesizer", "planner"]:
+    """approve -> Synthesizer, redirect -> Planner (re-plan the searches with the feedback)."""
+    return "planner" if state.get("human_decision") == "redirect" else "synthesizer"

@@ -9,8 +9,8 @@ def test_critic_routes_to_synthesizer_when_confident():
     assert route_after_critic({"needs_human": False}) == "synthesizer"
 
 
-def test_human_redirect_loops_to_researcher():
-    assert route_after_human({"human_decision": "redirect"}) == "researcher"
+def test_human_redirect_loops_back_to_the_planner():
+    assert route_after_human({"human_decision": "redirect"}) == "planner"
 
 
 def test_human_approve_goes_to_synthesizer():

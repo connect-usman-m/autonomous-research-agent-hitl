@@ -9,7 +9,6 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 
 from components import answer_view, progress, review_card, sidebar  # noqa: E402
 from components.styles import inject_css  # noqa: E402
-from research_agent.services import runner  # noqa: E402
 from research_agent.services import maintenance, runner  # noqa: E402
 
 st.set_page_config(page_title="Research agent", page_icon=":material/biotech:", layout="wide")
@@ -76,8 +75,8 @@ def execute(thread_id: str, action: dict) -> None:
         events, visited = runner.stream_retry(thread_id), set(action["visited"])
     else:
         events = runner.stream_resume(thread_id, action["decision"])
-        # A redirect re-runs the researcher and critic; an approve continues from the critic
-        visited = {"planner"} if action["kind"] == "redirect" else {"planner", "researcher", "critic"}
+        # A redirect re-plans from the start; an approve continues from the critic
+        visited = set() if action["kind"] == "redirect" else {"planner", "researcher", "critic"}
 
     slot = st.empty()
     st.caption("Working. This usually takes under a minute.")
@@ -95,6 +94,8 @@ def render_run(view: runner.RunView) -> None:
         unsafe_allow_html=True,
     )
 
+    if view.langsmith_url and view.status != "completed":
+        st.link_button("View trace", view.langsmith_url, icon=":material/monitoring:")
     if view.status == "awaiting_review":
         decision = review_card.render(view)
         if decision:

@@ -34,10 +34,21 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 """
 
+# Added after the first release; applied to existing databases by _migrate()
+_ADDED_COLUMNS = {
+    "tokens_in": "INTEGER",
+    "tokens_out": "INTEGER",
+    "traces_json": "TEXT",
+}
+
 _PLAIN_COLUMNS = {
     "status", "confidence", "reasoning", "final_answer",
     "error", "tokens", "langsmith_url",
 }
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class RunStore:
@@ -46,6 +57,14 @@ class RunStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
             conn.executescript(SCHEMA)
+            self._migrate(conn)
+
+    @staticmethod
+    def _migrate(conn: sqlite3.Connection) -> None:
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+        for column, sql_type in _ADDED_COLUMNS.items():
+            if column not in existing:
+                conn.execute(f"ALTER TABLE runs ADD COLUMN {column} {sql_type}")
 
     @contextmanager
     def _conn(self):
@@ -62,7 +81,7 @@ class RunStore:
         with self._conn() as conn:
             conn.execute(
                 "INSERT INTO runs (thread_id, question, status, created_at) VALUES (?, ?, 'running', ?)",
-                (thread_id, question, datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                (thread_id, question, _now()),
             )
         return thread_id
 
@@ -110,10 +129,45 @@ class RunStore:
         with self._conn() as conn:
             conn.execute(f"UPDATE runs SET {', '.join(sets)} WHERE thread_id = ?", (*values, thread_id))
 
+    def add_trace(
+        self,
+        thread_id: str,
+        *,
+        kind: str,
+        trace_id: str | None,
+        url: str | None,
+        status: str | None,
+        tokens_in: int = 0,
+        tokens_out: int = 0,
+    ) -> None:
+        """Record one execution segment: its trace link and its token usage."""
+        if not trace_id and not (tokens_in or tokens_out):
+            return
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT traces_json, tokens_in, tokens_out FROM runs WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+            if row is None:
+                return
+
+            traces = json.loads(row["traces_json"] or "[]")
+            if trace_id:
+                traces.append(
+                    {"kind": kind, "trace_id": trace_id, "url": url, "status": status, "at": _now()}
+                )
+            total_in = (row["tokens_in"] or 0) + tokens_in
+            total_out = (row["tokens_out"] or 0) + tokens_out
+
+            conn.execute(
+                "UPDATE runs SET traces_json = ?, tokens_in = ?, tokens_out = ?, tokens = ?, "
+                "langsmith_url = COALESCE(?, langsmith_url) WHERE thread_id = ?",
+                (json.dumps(traces), total_in, total_out, total_in + total_out, url, thread_id),
+            )
+
     def delete(self, thread_id: str) -> None:
         with self._conn() as conn:
             conn.execute("DELETE FROM runs WHERE thread_id = ?", (thread_id,))
-    
+
     def fail_stale_running(self) -> None:
         """Runs still marked 'running' at startup were killed mid-flight."""
         with self._conn() as conn:
@@ -127,4 +181,5 @@ class RunStore:
         data = dict(row)
         data["sources"] = json.loads(data.pop("sources_json") or "[]")
         data["visited"] = json.loads(data.pop("visited_json") or "[]")
+        data["traces"] = json.loads(data.pop("traces_json") or "[]")
         return data

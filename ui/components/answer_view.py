@@ -10,12 +10,19 @@ def _export_markdown(view) -> str:
     return "\n".join(lines)
 
 
+def _token_line(view) -> str:
+    if not view.tokens:
+        return "—"
+    return f"{view.tokens_in:,} in · {view.tokens_out:,} out · {view.tokens:,} total"
+
+
 def render(view) -> None:
     cols = st.columns(4)
     cols[0].metric("Confidence", f"{view.confidence:.2f}" if view.confidence is not None else "—")
     cols[1].metric("Sources", len(view.sources))
     cols[2].metric("Duration", f"{view.duration_s:.0f}s")
-    cols[3].metric("Tokens", f"{view.tokens:,}" if view.tokens else "—")
+    token_help = f"{view.tokens_in:,} input · {view.tokens_out:,} output" if view.tokens else None
+    cols[3].metric("Tokens", f"{view.tokens:,}" if view.tokens else "—", help=token_help)
 
     tab_answer, tab_sources, tab_details = st.tabs(["Answer", "Sources", "Run details"])
 
@@ -51,8 +58,18 @@ def render(view) -> None:
             f"- **Nodes visited:** {' → '.join(view.visited) or '—'}\n"
             f"- **Checkpoint store:** {checkpoint_backend()}\n"
             f"- **Checkpoints saved:** {view.checkpoint_count if view.checkpoint_count is not None else '—'}\n"
-            f"- **Trace:** {view.langsmith_url or 'Tracing off'}"
+            f"- **Tokens:** {_token_line(view)}"
         )
+        st.caption("LangSmith traces (one per execution segment)")
+        if view.traces:
+            for trace in view.traces:
+                label = f"{trace['kind']} · {trace.get('status') or '—'}"
+                if trace.get("url"):
+                    st.markdown(f"- [{label}]({trace['url']})")
+                else:
+                    st.markdown(f"- {label} · `{trace['trace_id']}`")
+        else:
+            st.markdown("- Tracing was off for this run.")
         if view.decisions:
             st.caption("Human decisions")
             for d in view.decisions:

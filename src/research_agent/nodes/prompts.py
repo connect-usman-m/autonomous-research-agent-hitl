@@ -31,3 +31,16 @@ Requirements:
 - Acknowledge uncertainty where it exists
 - Do not hallucinate facts not present in the sources
 - Structure: direct answer → key findings → nuance/caveats → conclusion"""
+
+
+REPLAN_TEMPLATE = """Question: {question}
+
+The previous search queries did not give a result the human reviewer accepted.
+
+Previous queries:
+{previous}
+
+Reviewer feedback:
+{feedback}
+
+Generate 3-5 NEW search queries that address the feedback. Do not repeat the previous queries."""
