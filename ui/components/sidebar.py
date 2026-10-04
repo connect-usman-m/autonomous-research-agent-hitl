@@ -1,7 +1,6 @@
-import os
+from typing import Callable
 
 import streamlit as st
-from research_agent.services import runner
 
 _DOT = {
     "completed": ":green[●]",
@@ -18,16 +17,19 @@ def _select(thread_id: str) -> None:
 def _new() -> None:
     st.query_params.clear()
 
-def _delete(thread_id: str) -> None:
-    runner.delete_run(thread_id)
-    st.query_params.clear()
 
 def _short(text: str, n: int = 30) -> str:
     text = " ".join(text.split())
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def render(runs: list[dict], current: str | None) -> None:
+def render(
+    runs: list[dict],
+    current: str | None,
+    *,
+    on_delete: Callable[[str], None],
+    tracing_enabled: bool,
+) -> None:
     with st.sidebar:
         st.markdown("### Research agent")
         st.button("New research", icon=":material/add:", use_container_width=True, on_click=_new)
@@ -48,10 +50,10 @@ def render(runs: list[dict], current: str | None) -> None:
         if current:
             with st.popover("Delete this run", icon=":material/delete:", use_container_width=True):
                 st.caption("This removes the run and its saved checkpoints.")
-                st.button("Confirm delete", key=f"del-{current}", on_click=_delete, args=(current,))
+                st.button("Confirm delete", key=f"del-{current}", on_click=on_delete, args=(current,))
 
         st.divider()
-        if os.getenv("LANGSMITH_TRACING", "").lower() == "true":
+        if tracing_enabled:
             st.link_button(
                 "LangSmith traces",
                 "https://smith.langchain.com",
@@ -59,4 +61,4 @@ def render(runs: list[dict], current: str | None) -> None:
                 use_container_width=True,
             )
         else:
-            st.caption("LangSmith tracing is off.")
+            st.caption("LangSmith tracing is off on the API server.")

@@ -1,9 +1,24 @@
+# secrets and local state never go into the image
+.env
+.env.*
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# environments, caches, tooling
 .venv
 .git
-.env
+.gitignore
+.idea
+.vscode
 __pycache__
 *.pyc
 .pytest_cache
-data/*.db
-data/*.db-wal
-data/*.db-shm
+.ruff_cache
+
+# not needed at runtime
+tests/
+scripts/
+docker-compose.yml
+Dockerfile

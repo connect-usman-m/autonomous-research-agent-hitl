@@ -1,8 +1,9 @@
 """Run metadata store (SQLite).
 
-One row per research run. This is the data behind the sidebar history and the
-answer view. It is separate from LangGraph's checkpoint tables: checkpoints hold
-resumable graph state, this table holds what the UI needs to display.
+One row per research run. This is the data behind the sidebar history, the answer
+view and the REST API. It is separate from LangGraph's checkpoint tables:
+checkpoints hold resumable graph state, this table holds what the front ends need
+to display, plus the run's lifecycle status.
 """
 
 import json
@@ -68,7 +69,7 @@ class RunStore:
 
     @contextmanager
     def _conn(self):
-        conn = sqlite3.connect(self.path)
+        conn = sqlite3.connect(self.path, timeout=10)
         conn.row_factory = sqlite3.Row
         try:
             with conn:  # commit on success, roll back on error
@@ -129,6 +130,39 @@ class RunStore:
         with self._conn() as conn:
             conn.execute(f"UPDATE runs SET {', '.join(sets)} WHERE thread_id = ?", (*values, thread_id))
 
+    # ---------- lifecycle ----------
+
+    def claim(self, thread_id: str, expected: tuple[str, ...], new_status: str = "running") -> bool:
+        """Atomically move a run from one of the expected statuses to a new one.
+
+        Returns False if the run was not in an expected status, so two callers
+        (a double-click on Approve, two browser tabs, an API client) can never
+        both take the same run.
+        """
+        marks = ",".join("?" * len(expected))
+        with self._conn() as conn:
+            cursor = conn.execute(
+                f"UPDATE runs SET status = ?, error = NULL WHERE thread_id = ? AND status IN ({marks})",
+                (new_status, thread_id, *expected),
+            )
+            return cursor.rowcount == 1
+
+    def fail_stale_running(self) -> None:
+        """At startup, any run still marked 'running' lost its process. Only one
+        process executes graphs, so none of them can still be alive."""
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE runs SET status = 'failed', error = 'Interrupted by a server restart.' "
+                "WHERE status = 'running'"
+            )
+
+    def ping(self) -> None:
+        """Raises if the database can't be queried (used by the health check)."""
+        with self._conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+
+    # ---------- traces ----------
+
     def add_trace(
         self,
         thread_id: str,
@@ -167,14 +201,6 @@ class RunStore:
     def delete(self, thread_id: str) -> None:
         with self._conn() as conn:
             conn.execute("DELETE FROM runs WHERE thread_id = ?", (thread_id,))
-
-    def fail_stale_running(self) -> None:
-        """Runs still marked 'running' at startup were killed mid-flight."""
-        with self._conn() as conn:
-            conn.execute(
-                "UPDATE runs SET status = 'failed', error = 'Interrupted by a server restart.' "
-                "WHERE status = 'running'"
-            )
 
     @staticmethod
     def _decode(row: sqlite3.Row) -> dict[str, Any]:

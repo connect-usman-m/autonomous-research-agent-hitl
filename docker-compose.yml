@@ -1,14 +1,59 @@
+# Usage:  docker compose up -d --build
+# UI: http://localhost:8501      API docs: http://localhost:8000/docs
+
+x-app-build: &app-build
+  context: .
+  args:
+    PYTHON_VERSION: ${PYTHON_VERSION:-3.14}
+
+x-hardening: &hardening
+  init: true
+  restart: unless-stopped
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
 services:
-  app:
-    build: .
+  api:
+    <<: *hardening
+    build: *app-build
+    image: autonomous-research-agent:latest
+    command: ["python", "-m", "research_agent.api"]
+    env_file: .env                      # Groq / Tavily / LangSmith keys: this service only
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      ARA_DB_PATH: /app/data/ara_database.db
+    ports:
+      - "127.0.0.1:8000:8000"           # Swagger from this machine only
+    volumes:
+      - ara_data:/app/data              # checkpoints + run history survive restarts
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+
+  ui:
+    <<: *hardening
+    build: *app-build
+    image: autonomous-research-agent:latest
+    command: ["streamlit", "run", "ui/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+    environment:                        # no model or search keys in this container
+      API_BASE_URL: http://api:8000
+      API_KEY: ${API_KEY:-}
     ports:
       - "8501:8501"
-    env_file: .env
-    environment:
-      ARA_DB_PATH: /app/data/ara_database.db
-    volumes:
-      - ara_data:/app/data
-    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
 
 volumes:
   ara_data:

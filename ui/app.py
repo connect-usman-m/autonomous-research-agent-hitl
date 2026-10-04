@@ -7,13 +7,14 @@ from dotenv import load_dotenv
 # Load .env from the project root, regardless of where Streamlit was launched
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 
+from api_client import ApiClient, ApiError, ApiUnavailable, RunView  # noqa: E402
 from components import answer_view, progress, review_card, sidebar  # noqa: E402
 from components.styles import inject_css  # noqa: E402
-from research_agent.services import maintenance, runner  # noqa: E402
 
 st.set_page_config(page_title="Research agent", page_icon=":material/biotech:", layout="wide")
 
-REQUIRED_ENV = ("GROQ_API_KEY", "GROQ_MODEL", "TAVILY_API_KEY")
+API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
+POLL_SECONDS = 1.0
 EXAMPLES = [
     "What are the major challenges of using AI in healthcare in 2026?",
     "How do solid-state batteries compare with lithium-ion?",
@@ -21,25 +22,46 @@ EXAMPLES = [
 ]
 
 
+@st.cache_resource
+def get_client() -> ApiClient:
+    return ApiClient(API_BASE_URL, api_key=os.environ.get("API_KEY"))
+
+
+def _flash(kind: str, message: str) -> None:
+    st.session_state["flash"] = (kind, message)
+
+
 def _set_question(text: str) -> None:
     st.session_state["question_input"] = text
 
 
-def _queue(thread_id: str, kind: str, decision: dict | None = None, visited: list | None = None) -> None:
-    st.session_state["action"] = {
-        "thread": thread_id, "kind": kind, "decision": decision, "visited": visited or [],
-    }
+def _delete_run(run_id: str) -> None:
+    try:
+        get_client().delete(run_id)
+    except ApiError as exc:
+        if exc.status_code != 404:  # 404 = already deleted (e.g. a double-click), which is fine
+            _flash("error", exc.detail)
+            return
+    st.query_params.clear()
 
 
 def _start_new(question: str) -> None:
-    thread_id = runner.create_run(question)
-    _queue(thread_id, "start")
-    st.query_params["thread"] = thread_id
+    try:
+        run_id = get_client().start_run(question)
+    except ApiError as exc:
+        st.error(exc.detail)
+        return
+    st.query_params["thread"] = run_id
     st.rerun()
 
 
-def _stepper(placeholder, visited, status: str) -> None:
-    placeholder.markdown(progress.stepper_html(progress.step_states(visited, status)), unsafe_allow_html=True)
+def _act(call, *args) -> None:
+    """Run an API action (approve, retry), then refresh. A conflict means someone else got there first."""
+    try:
+        call(*args)
+    except ApiError as exc:
+        _flash("warning" if exc.status_code == 409 else "error", exc.detail)
+    st.rerun()
 
 
 def render_new_form() -> None:
@@ -67,40 +89,38 @@ def render_new_form() -> None:
             _start_new(question)
 
 
-def execute(thread_id: str, action: dict) -> None:
-    """Run the graph with a live stepper, then rerun to show the stored result."""
-    if action["kind"] == "start":
-        events, visited = runner.stream_run(thread_id), set()
-    elif action["kind"] == "retry":
-        events, visited = runner.stream_retry(thread_id), set(action["visited"])
-    else:
-        events = runner.stream_resume(thread_id, action["decision"])
-        # A redirect re-plans from the start; an approve continues from the critic
-        visited = set() if action["kind"] == "redirect" else {"planner", "researcher", "critic"}
-
-    slot = st.empty()
+@st.fragment(run_every=POLL_SECONDS)
+def live_run(thread_id: str) -> None:
+    """Poll the API while a run executes in the background. Reruns the whole page when it stops."""
+    try:
+        view = get_client().get_run(thread_id)
+    except ApiError:
+        st.warning("Lost contact with the API. Retrying…")
+        return
+    if view is None or view.status != "running":
+        st.rerun()
+    states = progress.step_states(view.visited, "running", view.current_node)
+    st.markdown(progress.stepper_html(states), unsafe_allow_html=True)
     st.caption("Working. This usually takes under a minute.")
-    _stepper(slot, visited, "running")
-    for node in events:
-        visited.add(node)
-        _stepper(slot, visited, "running")
-    st.rerun()
 
 
-def render_run(view: runner.RunView) -> None:
+def render_run(view: RunView) -> None:
     st.subheader(view.question)
-    st.markdown(
-        progress.stepper_html(progress.step_states(view.visited, view.status)),
-        unsafe_allow_html=True,
-    )
+
+    if view.status == "running":
+        live_run(view.thread_id)
+        return
+
+    states = progress.step_states(view.visited, view.status, view.current_node)
+    st.markdown(progress.stepper_html(states), unsafe_allow_html=True)
 
     if view.langsmith_url and view.status != "completed":
         st.link_button("View trace", view.langsmith_url, icon=":material/monitoring:")
+
     if view.status == "awaiting_review":
         decision = review_card.render(view)
         if decision:
-            _queue(view.thread_id, decision["decision"], decision)
-            st.rerun()
+            _act(get_client().approve, view.thread_id, decision["decision"], decision.get("feedback"))
 
     elif view.status == "completed":
         answer_view.render(view)
@@ -113,40 +133,46 @@ def render_run(view: runner.RunView) -> None:
             if view.resumable and st.button(
                 f"Resume from last checkpoint ({view.current_node})", icon=":material/play_arrow:"
             ):
-                _queue(view.thread_id, "retry", visited=view.visited)
-                st.rerun()
+                _act(get_client().retry, view.thread_id)
         if st.button("Run this question again", icon=":material/refresh:"):
             _start_new(view.question)
 
 
 def main() -> None:
-    missing = [key for key in REQUIRED_ENV if not os.environ.get(key)]
-    if missing:
-        st.error(f"Missing environment variables: {', '.join(missing)}. Add them to your `.env` file.")
+    client = get_client()
+    try:
+        health = client.health()
+    except ApiError as exc:
+        st.error(
+            f"{exc.detail} Start it in another terminal with `uv run python -m research_agent.api`, "
+            "or set `API_BASE_URL` in `.env`."
+        )
         st.stop()
 
     inject_css()
-    maintenance.run_once()  # retention cleanup, once per server process
     thread_id = st.query_params.get("thread")
-    sidebar.render(runner.list_runs(), thread_id)
 
-    view = runner.get_run_view(thread_id) if thread_id else None
+    try:
+        runs = client.list_runs()
+        view = client.get_run(thread_id) if thread_id else None
+    except ApiUnavailable as exc:
+        st.error(exc.detail)
+        st.stop()
+    except ApiError as exc:
+        st.error(exc.detail)
+        st.stop()
+
+    sidebar.render(runs, thread_id, on_delete=_delete_run, tracing_enabled=health.get("tracing", False))
+
+    if "flash" in st.session_state:
+        kind, message = st.session_state.pop("flash")
+        getattr(st, kind)(message)
+
     if view is None:
         if thread_id:
             st.warning("That run doesn't exist. Start a new one below.")
         render_new_form()
         return
-
-    action = st.session_state.pop("action", None)
-    if action and action["thread"] == thread_id:
-        st.subheader(view.question)
-        execute(thread_id, action)
-        return
-
-    if view.status == "running":
-        # Nothing is executing it in this session, so the run was cut off
-        runner.mark_interrupted(thread_id)
-        st.rerun()
 
     render_run(view)
 

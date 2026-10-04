@@ -1,7 +1,6 @@
 import streamlit as st
 
 from components.format import source_md
-from research_agent.services.runner import checkpoint_backend
 
 
 def _export_markdown(view) -> str:
@@ -56,7 +55,7 @@ def render(view) -> None:
             f"- **Started:** {view.created_at}\n"
             f"- **Current step:** {view.current_node or '—'}\n"
             f"- **Nodes visited:** {' → '.join(view.visited) or '—'}\n"
-            f"- **Checkpoint store:** {checkpoint_backend()}\n"
+            f"- **Checkpoint store:** {view.checkpoint_store or '—'}\n"
             f"- **Checkpoints saved:** {view.checkpoint_count if view.checkpoint_count is not None else '—'}\n"
             f"- **Tokens:** {_token_line(view)}"
         )

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from research_agent.services import runner
+from research_agent.services.errors import RunConflict, RunNotFound  # noqa: F401
 from research_agent.services.run_store import RunStore
 
 
@@ -87,3 +88,42 @@ def test_failed_run_with_pending_node_is_resumable(setup, monkeypatch):
     assert view.resumable is True
     assert view.current_node == "researcher"
     assert view.checkpoint_count == 3
+
+
+def test_running_row_that_nobody_executes_is_reported_failed(setup, monkeypatch):
+    use_graph(monkeypatch, FakeGraph([], SimpleNamespace(next=(), values={})))
+    tid = runner.create_run("q")  # row says 'running', no worker owns it
+    view = runner.get_run_view(tid)
+    assert view.status == "failed" and "interrupted" in view.error
+
+
+def test_running_wins_over_a_checkpoint_still_pointing_at_the_review(setup, monkeypatch):
+    # right after Approve the checkpoint still says next=('human_review',)
+    use_graph(monkeypatch, FakeGraph([], SimpleNamespace(next=("human_review",), values={})))
+    tid = runner.create_run("q")
+    runner.mark_active(tid)
+    try:
+        assert runner.get_run_view(tid).status == "running"
+    finally:
+        runner.mark_inactive(tid)
+
+
+def test_prepare_resume_claims_the_run_once(setup, monkeypatch):
+    use_graph(monkeypatch, FakeGraph([], SimpleNamespace(next=("human_review",), values={})))
+    tid = runner.create_run("q")
+    setup.update(tid, status="awaiting_review")
+    runner.prepare_resume(tid)  # first caller wins
+    assert setup.get(tid)["status"] == "running"
+    with pytest.raises(RunConflict):
+        runner.prepare_resume(tid)  # second caller is refused
+
+
+def test_prepare_resume_rejects_unknown_runs(setup):
+    with pytest.raises(RunNotFound):
+        runner.prepare_resume("0123456789ab")
+
+
+def test_delete_refuses_a_running_run(setup, monkeypatch):
+    tid = runner.create_run("q")
+    with pytest.raises(RunConflict):
+        runner.delete_run(tid)

@@ -1,11 +1,12 @@
-"""Run orchestration: the only module the UI talks to.
+"""Run orchestration: the only module the API talks to.
 
-The UI never touches the graph or the database directly. State (current node,
-visited nodes, confidence, answer, human decisions) is read from the LangGraph
-checkpoint; the `runs` table only adds what a checkpoint can't hold: the sidebar
-list, duration, token totals and trace links.
+Nothing outside this module touches the graph or the database. State (current
+node, visited nodes, confidence, answer, human decisions) is read from the
+LangGraph checkpoint; the `runs` table only adds what a checkpoint can't hold:
+the run list, duration, token totals and trace links.
 """
 
+import threading
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -15,7 +16,10 @@ from langgraph.types import Command
 
 from research_agent.services import tracing
 from research_agent.services.database import db_path, get_checkpointer
+from research_agent.services.errors import RunConflict, RunNotFound
 from research_agent.services.run_store import RunStore
+
+INTERRUPTED_MESSAGE = "The run was interrupted before it finished."
 
 
 def checkpoint_backend() -> str:
@@ -37,6 +41,7 @@ class RunView:
     final_answer: str = ""
     decisions: list[dict[str, Any]] = field(default_factory=list)
     checkpoint_count: int | None = None
+    checkpoint_store: str = ""
     error: str | None = None
     duration_s: float = 0.0
     tokens: int | None = None
@@ -46,16 +51,44 @@ class RunView:
     traces: list[dict[str, Any]] = field(default_factory=list)
 
 
+# ---------- which runs are executing in this process ----------
+
+_active: set[str] = set()
+_active_lock = threading.Lock()
+
+
+def mark_active(thread_id: str) -> None:
+    with _active_lock:
+        _active.add(thread_id)
+
+
+def mark_inactive(thread_id: str) -> None:
+    with _active_lock:
+        _active.discard(thread_id)
+
+
+def is_active(thread_id: str) -> bool:
+    with _active_lock:
+        return thread_id in _active
+
+
+def active_count() -> int:
+    with _active_lock:
+        return len(_active)
+
+
+# ---------- shared resources ----------
+
 @lru_cache(maxsize=1)
 def get_store() -> RunStore:
     store = RunStore()
-    store.fail_stale_running()
+    store.fail_stale_running()  # only this process runs graphs, so 'running' rows are dead
     return store
 
 
 @lru_cache(maxsize=1)
 def get_graph():
-    # Imported lazily so the UI can show a friendly error if env vars are missing
+    # Imported lazily so the API can report missing env vars clearly
     from research_agent.graph import build_graph
 
     return build_graph(checkpointer=get_checkpointer())
@@ -76,15 +109,17 @@ def list_runs(limit: int = 50) -> list[dict[str, Any]]:
     return get_store().list_runs(limit)
 
 
-def _resolve_status(row_status: str, next_nodes: tuple, values: dict) -> str:
+def _resolve_status(row_status: str, next_nodes: tuple, values: dict, active: bool) -> str:
     if row_status == "failed":
         return "failed"  # the checkpoint can't tell us about a crash
+    if row_status == "running":
+        # While a run executes, the checkpoint still points at human_review right
+        # after a resume, so the row (not the checkpoint) is the source of truth here
+        return "running" if active else "failed"
     if "human_review" in next_nodes:
         return "awaiting_review"
     if values.get("final_answer") and not next_nodes:
         return "completed"
-    if row_status == "running":
-        return "running"
     if row_status == "awaiting_review":
         return "expired"  # the table says paused, but the checkpoint is gone
     return row_status
@@ -105,7 +140,11 @@ def get_run_view(thread_id: str) -> RunView | None:
     snapshot = get_graph().get_state(_config(thread_id))
     values = snapshot.values or {}
     next_nodes = tuple(snapshot.next or ())
-    status = _resolve_status(row["status"], next_nodes, values)
+    status = _resolve_status(row["status"], next_nodes, values, is_active(thread_id))
+
+    error = row["error"]
+    if status == "failed" and not error:
+        error = INTERRUPTED_MESSAGE
 
     evaluations = values.get("source_evaluations") or []
     return RunView(
@@ -122,7 +161,8 @@ def get_run_view(thread_id: str) -> RunView | None:
         final_answer=values.get("final_answer") or row["final_answer"] or "",
         decisions=values.get("human_decisions") or [],
         checkpoint_count=_checkpoint_count(thread_id),
-        error=row["error"],
+        checkpoint_store=checkpoint_backend(),
+        error=error,
         duration_s=row["duration_s"] or 0.0,
         tokens=row["tokens"],
         tokens_in=row["tokens_in"],
@@ -133,16 +173,48 @@ def get_run_view(thread_id: str) -> RunView | None:
 
 
 # ---------- commands ----------
+# prepare_* run synchronously inside the HTTP request, so the caller gets 404/409
+# immediately. stream_* then do the long work (in a background thread).
 
 def create_run(question: str) -> str:
     return get_store().create(question.strip())
+
+
+def prepare_resume(thread_id: str) -> None:
+    """Validate and claim a paused run for resuming."""
+    store = get_store()
+    row = store.get(thread_id)
+    if row is None:
+        raise RunNotFound(thread_id)
+    if row["status"] == "running":
+        raise RunConflict("This run is already running.")
+    if row["status"] != "awaiting_review":
+        raise RunConflict(f"This run is {row['status']}, not waiting for a human decision.")
+    if "human_review" not in (get_graph().get_state(_config(thread_id)).next or ()):
+        raise RunConflict("This run's saved state is no longer available, so it cannot be resumed.")
+    if not store.claim(thread_id, ("awaiting_review",)):
+        raise RunConflict("This run was already resumed by another request.")
+
+
+def prepare_retry(thread_id: str) -> None:
+    """Validate and claim a failed run for resuming from its last checkpoint."""
+    store = get_store()
+    row = store.get(thread_id)
+    if row is None:
+        raise RunNotFound(thread_id)
+    if row["status"] != "failed":
+        raise RunConflict(f"Only failed runs can be retried; this run is {row['status']}.")
+    if not (get_graph().get_state(_config(thread_id)).next or ()):
+        raise RunConflict("There is no checkpoint to resume from. Start a new run instead.")
+    if not store.claim(thread_id, ("failed",)):
+        raise RunConflict("This run was already retried by another request.")
 
 
 def stream_run(thread_id: str) -> Iterator[str]:
     """Start a run. Yields node names as they finish."""
     row = get_store().get(thread_id)
     if row is None:
-        raise KeyError(f"Unknown run: {thread_id}")
+        raise RunNotFound(thread_id)
     yield from _drive(
         thread_id,
         {"question": row["question"], "run_id": thread_id},
@@ -166,15 +238,16 @@ def stream_retry(thread_id: str) -> Iterator[str]:
     yield from _drive(thread_id, None, kind="retry")
 
 
-def mark_interrupted(thread_id: str) -> None:
-    get_store().update(
-        thread_id,
-        status="failed",
-        error="The run was interrupted before it finished (the page was reloaded or changed).",
-    )
+def fail_run(thread_id: str, message: str) -> None:
+    get_store().update(thread_id, status="failed", error=message)
 
 
 def delete_run(thread_id: str) -> None:
+    row = get_store().get(thread_id)
+    if row is None:
+        raise RunNotFound(thread_id)
+    if row["status"] == "running" or is_active(thread_id):
+        raise RunConflict("A running run cannot be deleted. Wait for it to finish.")
     get_checkpointer().delete_thread(thread_id)
     get_store().delete(thread_id)
 
