@@ -18,6 +18,7 @@ from research_agent.services import tracing
 from research_agent.services.database import db_path, get_checkpointer
 from research_agent.services.errors import RunConflict, RunNotFound
 from research_agent.services.run_store import RunStore
+from research_agent.services.usage import totals as usage_totals
 
 INTERRUPTED_MESSAGE = "The run was interrupted before it finished."
 
@@ -47,6 +48,7 @@ class RunView:
     tokens: int | None = None
     tokens_in: int | None = None
     tokens_out: int | None = None
+    token_usage: list[dict[str, Any]] = field(default_factory=list)
     langsmith_url: str | None = None
     traces: list[dict[str, Any]] = field(default_factory=list)
 
@@ -146,6 +148,14 @@ def get_run_view(thread_id: str) -> RunView | None:
     if status == "failed" and not error:
         error = INTERRUPTED_MESSAGE
 
+    # Token counts come from the checkpoint (one entry per LLM call); the table is the fallback
+    usage_entries = values.get("token_usage") or []
+    if usage_entries:
+        tokens_in, tokens_out = usage_totals(usage_entries)
+        tokens = tokens_in + tokens_out
+    else:
+        tokens_in, tokens_out, tokens = row["tokens_in"], row["tokens_out"], row["tokens"]
+
     evaluations = values.get("source_evaluations") or []
     return RunView(
         thread_id=row["thread_id"],
@@ -164,9 +174,13 @@ def get_run_view(thread_id: str) -> RunView | None:
         checkpoint_store=checkpoint_backend(),
         error=error,
         duration_s=row["duration_s"] or 0.0,
-        tokens=row["tokens"],
-        tokens_in=row["tokens_in"],
-        tokens_out=row["tokens_out"],
+        # tokens=row["tokens"],
+        # tokens_in=row["tokens_in"],
+        # tokens_out=row["tokens_out"],
+        tokens=tokens,
+        tokens_in=tokens_in,
+        tokens_out=tokens_out,
+        token_usage=usage_entries,
         langsmith_url=row["langsmith_url"],
         traces=row["traces"],
     )

@@ -16,3 +16,4 @@ class ResearchState(TypedDict, total=False):
     current_node: str
     visited_nodes: list[str]
     error: str | None
+    token_usage: list[dict[str, Any]]

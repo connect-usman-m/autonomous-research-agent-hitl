@@ -59,6 +59,12 @@ def render(view) -> None:
             f"- **Checkpoints saved:** {view.checkpoint_count if view.checkpoint_count is not None else '—'}\n"
             f"- **Tokens:** {_token_line(view)}"
         )
+
+        if view.token_usage:
+            st.caption("Tokens by LLM call")
+        for call in view.token_usage:
+                st.markdown(f"- **{call['node']}** · {call['input']:,} in · {call['output']:,} out")
+                
         st.caption("LangSmith traces (one per execution segment)")
         if view.traces:
             for trace in view.traces:

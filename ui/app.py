@@ -42,7 +42,8 @@ def _delete_run(run_id: str) -> None:
         if exc.status_code != 404:  # 404 = already deleted (e.g. a double-click), which is fine
             _flash("error", exc.detail)
             return
-    st.query_params.clear()
+    if st.query_params.get("thread") == run_id:  # deleting another run keeps the current page
+        st.query_params.clear()
 
 
 def _start_new(question: str) -> None:

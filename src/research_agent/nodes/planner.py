@@ -5,6 +5,7 @@ from research_agent.graph.state import ResearchState
 from research_agent.llm.client import llm
 from research_agent.nodes.prompts import PLANNER_PROMPT, REPLAN_TEMPLATE
 from research_agent.services.parsing import parse_json_response
+from research_agent.services.usage import usage_entry
 
 
 @traceable(name="replan", run_type="chain", tags=["replan"])
@@ -47,6 +48,7 @@ def planner(state: ResearchState) -> ResearchState:
     return {
         **state,
         "search_queries": search_queries,
+        "token_usage": state.get("token_usage", []) + [usage_entry("planner", response)],
         "current_node": "planner",
         "visited_nodes": visited,
         "error": None,

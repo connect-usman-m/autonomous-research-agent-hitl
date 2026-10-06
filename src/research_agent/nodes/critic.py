@@ -4,6 +4,7 @@ from research_agent.graph.state import ResearchState
 from research_agent.llm.client import llm
 from research_agent.nodes.prompts import CRITIC_PROMPT
 from research_agent.services.parsing import parse_json_response
+from research_agent.services.usage import usage_entry
 
 
 def critic(state: ResearchState) -> ResearchState:
@@ -60,6 +61,7 @@ def critic(state: ResearchState) -> ResearchState:
                 "sources_evaluated": len(sources),
             }
         ],
+        "token_usage": state.get("token_usage", []) + [usage_entry("critic", response)],
         "current_node": "critic",
         "visited_nodes": visited,
         "error": None,

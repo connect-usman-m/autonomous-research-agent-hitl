@@ -42,6 +42,7 @@ class RunView:
     tokens: int | None = None
     tokens_in: int | None = None
     tokens_out: int | None = None
+    token_usage: list[dict[str, Any]] = field(default_factory=list)
     langsmith_url: str | None = None
     traces: list[dict[str, Any]] = field(default_factory=list)
 
@@ -68,6 +69,7 @@ def to_view(data: dict[str, Any]) -> RunView:
         tokens=data.get("tokens"),
         tokens_in=data.get("tokens_in"),
         tokens_out=data.get("tokens_out"),
+        token_usage=data.get("token_usage", []),
         langsmith_url=data.get("trace_url"),
         traces=data.get("traces", []),
     )

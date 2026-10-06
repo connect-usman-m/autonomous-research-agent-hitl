@@ -65,6 +65,14 @@ class TraceLink(BaseModel):
     status: str | None = None
     at: str = ""
 
+class TokenUsage(BaseModel):
+    """Tokens used by one LLM call."""
+
+    model_config = ConfigDict(extra="ignore")
+    node: str
+    input: int = 0
+    output: int = 0
+    model: str | None = None
 
 class RunStatus(BaseModel):
     run_id: str
@@ -86,6 +94,7 @@ class RunStatus(BaseModel):
     tokens: int | None = None
     tokens_in: int | None = None
     tokens_out: int | None = None
+    token_usage: list[TokenUsage] = []
     trace_url: str | None = None
     traces: list[TraceLink] = []
     checkpoint_count: int | None = None
@@ -113,6 +122,7 @@ class RunStatus(BaseModel):
             tokens=view.tokens,
             tokens_in=view.tokens_in,
             tokens_out=view.tokens_out,
+            token_usage=[TokenUsage.model_validate(u) for u in view.token_usage],
             trace_url=view.langsmith_url,
             traces=[TraceLink.model_validate(t) for t in view.traces],
             checkpoint_count=view.checkpoint_count,
