@@ -16,6 +16,8 @@ def _token_line(view) -> str:
 
 
 def render(view) -> None:
+    st.badge("Completed", icon=":material/check_circle:", color="green")
+
     cols = st.columns(4)
     cols[0].metric("Confidence", f"{view.confidence:.2f}" if view.confidence is not None else "—")
     cols[1].metric("Sources", len(view.sources))
@@ -23,10 +25,12 @@ def render(view) -> None:
     token_help = f"{view.tokens_in:,} input · {view.tokens_out:,} output" if view.tokens else None
     cols[3].metric("Tokens", f"{view.tokens:,}" if view.tokens else "—", help=token_help)
 
-    tab_answer, tab_sources, tab_details = st.tabs(["Answer", "Sources", "Run details"])
+    tab_answer, tab_sources, tab_details = st.tabs(
+        [":material/article: Answer", f":material/link: Sources ({len(view.sources)})", ":material/info: Run details"]
+    )
 
     with tab_answer:
-        with st.container(key="answer"):
+        with st.container(key="answer", border=True):
             st.markdown(view.final_answer)
         left, right, _ = st.columns([1, 1, 3])
         left.download_button(
@@ -35,10 +39,15 @@ def render(view) -> None:
             file_name=f"research-{view.thread_id}.md",
             mime="text/markdown",
             icon=":material/download:",
-            use_container_width=True,
+            width="stretch",
         )
         if view.langsmith_url:
-            right.link_button("View trace", view.langsmith_url, icon=":material/monitoring:", use_container_width=True)
+            right.link_button(
+                "View trace",
+                view.langsmith_url,
+                icon=":material/monitoring:",
+                width="stretch",
+            )
 
     with tab_sources:
         if not view.sources:
@@ -62,9 +71,9 @@ def render(view) -> None:
 
         if view.token_usage:
             st.caption("Tokens by LLM call")
-        for call in view.token_usage:
+            for call in view.token_usage:
                 st.markdown(f"- **{call['node']}** · {call['input']:,} in · {call['output']:,} out")
-                
+
         st.caption("LangSmith traces (one per execution segment)")
         if view.traces:
             for trace in view.traces:

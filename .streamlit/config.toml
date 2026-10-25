@@ -1,0 +1,39 @@
+# Shared chrome. Light/dark palettes live in [theme.light] / [theme.dark]
+# so Streamlit can switch modes (settings menu + in-app toggle).
+[theme]
+font = "sans serif"
+headingFont = "sans serif"
+baseRadius = "0.6rem"
+buttonRadius = "0.55rem"
+
+[theme.light]
+primaryColor = "#1d6ef0"
+backgroundColor = "#f5f7fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#152033"
+linkColor = "#1d6ef0"
+borderColor = "#d5dde8"
+
+[theme.dark]
+primaryColor = "#6ea8fe"
+backgroundColor = "#0f1419"
+secondaryBackgroundColor = "#1a222d"
+textColor = "#e8eef7"
+linkColor = "#8bbbff"
+borderColor = "#2c3645"
+
+[theme.light.sidebar]
+backgroundColor = "#eef2f8"
+secondaryBackgroundColor = "#e4ebf5"
+borderColor = "#d0d8e4"
+
+[theme.dark.sidebar]
+backgroundColor = "#0b1016"
+secondaryBackgroundColor = "#151c26"
+borderColor = "#2a3442"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

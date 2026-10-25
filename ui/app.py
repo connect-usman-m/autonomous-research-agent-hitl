@@ -9,9 +9,14 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 
 from api_client import ApiClient, ApiError, ApiUnavailable, RunView  # noqa: E402
 from components import answer_view, progress, review_card, sidebar  # noqa: E402
-from components.styles import inject_css  # noqa: E402
+from components.styles import hero_html, inject_css  # noqa: E402
 
-st.set_page_config(page_title="Research agent", page_icon=":material/biotech:", layout="wide")
+st.set_page_config(
+    page_title="Research agent",
+    page_icon=":material/biotech:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000")
 POLL_SECONDS = 1.0
@@ -20,6 +25,14 @@ EXAMPLES = [
     "How do solid-state batteries compare with lithium-ion?",
     "What does the EU AI Act require from general-purpose models?",
 ]
+
+_STATUS_BADGE = {
+    "running": ("Running", "blue", ":material/progress_activity:"),
+    "awaiting_review": ("Needs review", "orange", ":material/rate_review:"),
+    "completed": ("Completed", "green", ":material/check_circle:"),
+    "failed": ("Failed", "red", ":material/error:"),
+    "expired": ("Expired", "gray", ":material/schedule:"),
+}
 
 
 @st.cache_resource
@@ -65,23 +78,45 @@ def _act(call, *args) -> None:
     st.rerun()
 
 
+def _status_badge(status: str) -> None:
+    label, color, icon = _STATUS_BADGE.get(status, (status.title(), "gray", ":material/circle:"))
+    st.badge(label, icon=icon, color=color)
+
+
 def render_new_form() -> None:
-    st.markdown("## What do you want to research?")
-    st.caption("The agent plans searches, gathers sources, scores its own confidence, and asks you when it's unsure.")
+    st.markdown(
+        hero_html(
+            "What do you want to research?",
+            "The agent plans searches, gathers sources, scores its own confidence, "
+            "and pauses for you when the evidence is thin.",
+        ),
+        unsafe_allow_html=True,
+    )
 
-    st.caption("Try an example")
+    st.markdown("**Try an example**")
     for col, example in zip(st.columns(len(EXAMPLES)), EXAMPLES):
-        col.button(example, on_click=_set_question, args=(example,), use_container_width=True, key=f"ex-{example[:12]}")
+        col.button(
+            example,
+            on_click=_set_question,
+            args=(example,),
+            width="stretch",
+            key=f"ex-{example[:12]}",
+        )
 
-    with st.form("new_run"):
+    with st.form("new_run", border=True):
         question = st.text_area(
             "Research question",
             key="question_input",
-            height=110,
+            height=120,
             placeholder="Summarize the current evidence on intermittent fasting",
             label_visibility="collapsed",
         )
-        submitted = st.form_submit_button("Run research", type="primary")
+        submitted = st.form_submit_button(
+            "Run research",
+            type="primary",
+            icon=":material/play_arrow:",
+            width="stretch",
+        )
 
     if submitted:
         if not question.strip():
@@ -102,11 +137,15 @@ def live_run(thread_id: str) -> None:
         st.rerun()
     states = progress.step_states(view.visited, "running", view.current_node)
     st.markdown(progress.stepper_html(states), unsafe_allow_html=True)
-    st.caption("Working. This usually takes under a minute.")
+    node = view.current_node or "starting"
+    st.caption(f":material/hourglass_top: Working on **{node}**. This usually takes under a minute.")
 
 
 def render_run(view: RunView) -> None:
-    st.subheader(view.question)
+    head, badge = st.columns([5, 1], vertical_alignment="center")
+    head.subheader(view.question)
+    with badge:
+        _status_badge(view.status)
 
     if view.status == "running":
         live_run(view.thread_id)
@@ -132,7 +171,8 @@ def render_run(view: RunView) -> None:
         else:
             st.error(view.error or "The run failed.")
             if view.resumable and st.button(
-                f"Resume from last checkpoint ({view.current_node})", icon=":material/play_arrow:"
+                f"Resume from last checkpoint ({view.current_node})",
+                icon=":material/play_arrow:",
             ):
                 _act(get_client().retry, view.thread_id)
         if st.button("Run this question again", icon=":material/refresh:"):
@@ -150,7 +190,6 @@ def main() -> None:
         )
         st.stop()
 
-    inject_css()
     thread_id = st.query_params.get("thread")
 
     try:
@@ -163,7 +202,10 @@ def main() -> None:
         st.error(exc.detail)
         st.stop()
 
-    sidebar.render(runs, thread_id, on_delete=_delete_run, tracing_enabled=health.get("tracing", False))
+    mode = sidebar.render(
+        runs, thread_id, on_delete=_delete_run, tracing_enabled=health.get("tracing", False)
+    )
+    inject_css(mode)
 
     if "flash" in st.session_state:
         kind, message = st.session_state.pop("flash")

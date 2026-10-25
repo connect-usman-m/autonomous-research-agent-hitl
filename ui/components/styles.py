@@ -1,35 +1,166 @@
 import streamlit as st
 
-_CSS = """
+
+def _css(mode: str) -> str:
+    dark = mode == "Dark"
+    # Palette for custom HTML (hero / stepper / sources) that Streamlit theming doesn't cover.
+    if dark:
+        hero_bg = "radial-gradient(1200px 220px at 0% 0%, rgba(110, 168, 254, .16), transparent 55%), linear-gradient(180deg, #1a222d 0%, #141b24 100%)"
+        hero_border = "rgba(110, 168, 254, .22)"
+        hero_title = "#e8eef7"
+        hero_sub = "#9aabc2"
+        chip_bg = "rgba(110, 168, 254, .14)"
+        chip_border = "rgba(110, 168, 254, .28)"
+        chip_text = "#c5d7f2"
+        arrow = "#6b7c94"
+        panel_bg = "#1a222d"
+        panel_border = "rgba(232, 238, 247, .10)"
+        step_bg = "#151c26"
+        step_text = "#b7c5d8"
+        step_border = "rgba(232, 238, 247, .14)"
+        source_bg = "#1a222d"
+        source_border = "rgba(232, 238, 247, .10)"
+        score = "#6ea8fe"
+        active_text = "#8bbbff"
+        active_border = "#6ea8fe"
+        active_bg = "rgba(110, 168, 254, .16)"
+        done_text, done_bg, done_border, done_dot = "#3dd68c", "rgba(26, 127, 55, .16)", "rgba(61, 214, 140, .35)", "#3dd68c"
+        wait_text, fail_text = "#e3b341", "#ff7b72"
+    else:
+        hero_bg = "radial-gradient(1200px 220px at 0% 0%, rgba(29, 110, 240, .10), transparent 55%), linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)"
+        hero_border = "rgba(29, 110, 240, .14)"
+        hero_title = "#152033"
+        hero_sub = "#4b5a73"
+        chip_bg = "rgba(29, 110, 240, .08)"
+        chip_border = "rgba(29, 110, 240, .14)"
+        chip_text = "#35507a"
+        arrow = "#8a98b0"
+        panel_bg = "#ffffff"
+        panel_border = "rgba(21, 32, 51, .08)"
+        step_bg = "#f8fafc"
+        step_text = "#3d4d66"
+        step_border = "rgba(128,128,128,.22)"
+        source_bg = "#ffffff"
+        source_border = "rgba(21, 32, 51, .08)"
+        score = "#1d6ef0"
+        active_text = "#0b4db8"
+        active_border = "#1d6ef0"
+        active_bg = "rgba(29, 110, 240, .10)"
+        done_text, done_bg, done_border, done_dot = "#146c43", "rgba(26, 127, 55, .08)", "rgba(26, 127, 55, .28)", "#1a7f37"
+        wait_text, fail_text = "#8a5b00", "#a1282e"
+
+    return f"""
 <style>
-.block-container { max-width: 1000px; padding-top: 2.2rem; }
-#MainMenu, footer { visibility: hidden; }
+.block-container {{ max-width: 980px; padding-top: 1.6rem; padding-bottom: 3rem; }}
+#MainMenu, footer {{ visibility: hidden; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
 
-.stepper { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 22px; }
-.step {
+.hero {{
+    margin: 0 0 1.35rem;
+    padding: 1.35rem 1.4rem 1.25rem;
+    border-radius: 16px;
+    border: 1px solid {hero_border};
+    background: {hero_bg};
+}}
+.hero h1 {{
+    margin: 0 0 .35rem;
+    font-size: 1.85rem;
+    letter-spacing: -0.02em;
+    color: {hero_title};
+}}
+.hero p {{
+    margin: 0;
+    color: {hero_sub};
+    font-size: 1.02rem;
+    line-height: 1.55;
+    max-width: 46rem;
+}}
+.pipeline {{
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin: 1rem 0 0;
+}}
+.pipeline span {{
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px;
+    font-size: 0.78rem; font-weight: 600; color: {chip_text};
+    background: {chip_bg};
+    border: 1px solid {chip_border};
+}}
+.pipeline .arrow {{ color: {arrow}; font-weight: 500; border: none; background: transparent; padding: 0 2px; }}
+
+.stepper {{
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    margin: 4px 0 1.1rem; padding: .85rem 1rem;
+    border-radius: 14px;
+    border: 1px solid {panel_border};
+    background: {panel_bg};
+}}
+.step {{
     display: inline-flex; align-items: center; gap: 8px;
-    padding: 6px 13px; border-radius: 999px; font-size: 0.85rem;
-    border: 1px solid rgba(128,128,128,.28);
-}
-.step .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(128,128,128,.5); }
-.step.pending { opacity: .55; }
-.step.skipped { opacity: .55; border-style: dashed; }
-.step.done .dot { background: #2e9e6b; }
-.step.active { border-color: #3b82f6; }
-.step.active .dot { background: #3b82f6; animation: pulse 1.1s ease-in-out infinite; }
-.step.waiting { border-color: #d99a1c; background: rgba(217,154,28,.12); }
-.step.waiting .dot { background: #d99a1c; }
-.step.failed { border-color: #d6454a; background: rgba(214,69,74,.10); }
-.step.failed .dot { background: #d6454a; }
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+    padding: 6px 13px; border-radius: 999px; font-size: 0.84rem; font-weight: 500;
+    border: 1px solid {step_border}; color: {step_text};
+    background: {step_bg};
+}}
+.step .dot {{ width: 8px; height: 8px; border-radius: 50%; background: rgba(128,128,128,.45); flex: 0 0 auto; }}
+.step.pending {{ opacity: .55; }}
+.step.skipped {{ opacity: .55; border-style: dashed; }}
+.step.done {{ color: {done_text}; background: {done_bg}; border-color: {done_border}; }}
+.step.done .dot {{ background: {done_dot}; }}
+.step.active {{
+    color: {active_text}; border-color: {active_border};
+    background: {active_bg}; font-weight: 600;
+}}
+.step.active .dot {{ background: {active_border}; animation: pulse 1.1s ease-in-out infinite; }}
+.step.waiting {{
+    color: {wait_text}; border-color: #d99a1c;
+    background: rgba(217,154,28,.16); font-weight: 600;
+}}
+.step.waiting .dot {{ background: #d99a1c; }}
+.step.failed {{
+    color: {fail_text}; border-color: #d6454a;
+    background: rgba(214,69,74,.16); font-weight: 600;
+}}
+.step.failed .dot {{ background: #d6454a; }}
+@keyframes pulse {{ 0%,100% {{ opacity: 1; }} 50% {{ opacity: .35; }} }}
 
-.st-key-answer p, .st-key-answer li {
+.source-row {{
+    display: block;
+    padding: .55rem .75rem;
+    margin: 0 0 .45rem;
+    border-radius: 10px;
+    border: 1px solid {source_border};
+    background: {source_bg};
+    line-height: 1.45;
+}}
+.source-row .score {{
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem; color: {score}; font-weight: 600;
+}}
+
+.st-key-answer p, .st-key-answer li {{
     font-family: Georgia, "Times New Roman", serif;
-    font-size: 1.04rem; line-height: 1.75;
-}
+    font-size: 1.05rem; line-height: 1.75;
+}}
+.st-key-answer {{
+    padding: .25rem .15rem 1rem;
+}}
 </style>
 """
 
 
-def inject_css() -> None:
-    st.markdown(_CSS, unsafe_allow_html=True)
+def inject_css(mode: str = "Light") -> None:
+    st.markdown(_css(mode), unsafe_allow_html=True)
+
+
+def hero_html(title: str, subtitle: str) -> str:
+    steps = ["Plan", "Search", "Critique", "Review", "Answer"]
+    chips = []
+    for i, label in enumerate(steps):
+        chips.append(f"<span>{label}</span>")
+        if i < len(steps) - 1:
+            chips.append('<span class="arrow">→</span>')
+    return (
+        f'<div class="hero"><h1>{title}</h1>'
+        f"<p>{subtitle}</p>"
+        f'<div class="pipeline">{"".join(chips)}</div></div>'
+    )

@@ -2,13 +2,15 @@ from typing import Callable
 
 import streamlit as st
 
-_DOT = {
-    "completed": ":green[●]",
-    "awaiting_review": ":orange[●]",
-    "running": ":blue[●]",
-    "failed": ":red[●]",
+from components import theme as theme_ui
+
+_STATUS = {
+    "completed": ("Completed", "green", ":material/check_circle:"),
+    "awaiting_review": ("Needs review", "orange", ":material/rate_review:"),
+    "running": ("Running", "blue", ":material/progress_activity:"),
+    "failed": ("Failed", "red", ":material/error:"),
+    "expired": ("Expired", "gray", ":material/schedule:"),
 }
-ACCENT = "#2f6fed"
 PENDING_KEY = "pending_delete"  # the run whose delete is waiting for confirmation
 
 _LIST_CSS = """
@@ -21,14 +23,15 @@ _LIST_CSS = """
 """
 
 
-def _highlight_css(run_id: str) -> str:
+def _highlight_css(run_id: str, mode: str) -> str:
     """Make the open run stand out in the list: tinted background, border and a left bar."""
+    accent = "#6ea8fe" if mode == "Dark" else "#1d6ef0"
     return f"""
 <style>
 .st-key-run-{run_id} button {{
-    background: rgba(47, 111, 237, .16) !important;
-    border-color: {ACCENT} !important;
-    box-shadow: inset 3px 0 0 {ACCENT};
+    background: rgba(29, 110, 240, .14) !important;
+    border-color: {accent} !important;
+    box-shadow: inset 3px 0 0 {accent};
     font-weight: 600;
 }}
 </style>
@@ -63,19 +66,22 @@ def _short(text: str, n: int = 28) -> str:
 
 def _run_row(run: dict) -> None:
     run_id = run["thread_id"]
+    label, color, icon = _STATUS.get(run["status"], ("Unknown", "gray", ":material/circle:"))
     pick, trash = st.columns([8, 2], gap="small", vertical_alignment="center")
     pick.button(
-        f"{_DOT.get(run['status'], ':gray[●]')} {_short(run['question'])}",
+        f":{color}[●] {_short(run['question'])}",
         key=f"run-{run_id}",
-        use_container_width=True,
+        width="stretch",
+        help=f"{label} · {run.get('created_at', '')}",
         on_click=_select,
         args=(run_id,),
+        icon=icon,
     )
     trash.button(
         ":material/delete:",
         key=f"askdel-{run_id}",
         help="Delete this run",
-        use_container_width=True,
+        width="stretch",
         on_click=_ask_delete,
         args=(run_id,),
     )
@@ -90,11 +96,11 @@ def _confirm_row(run: dict, on_delete: Callable[[str], None]) -> None:
         icon=":material/delete:",
         type="primary",
         key=f"del-{run_id}",
-        use_container_width=True,
+        width="stretch",
         on_click=_confirm_delete,
         args=(run_id, on_delete),
     )
-    no.button("Cancel", key=f"cancel-{run_id}", use_container_width=True, on_click=_cancel_delete)
+    no.button("Cancel", key=f"cancel-{run_id}", width="stretch", on_click=_cancel_delete)
 
 
 def render(
@@ -103,15 +109,27 @@ def render(
     *,
     on_delete: Callable[[str], None],
     tracing_enabled: bool,
-) -> None:
+) -> str:
+    """Render the sidebar. Returns the effective theme mode: Light or Dark."""
     with st.sidebar:
-        st.markdown("### Research agent")
-        st.button("New research", icon=":material/add:", use_container_width=True, on_click=_new)
+        st.markdown("### :material/biotech: Research agent")
+        st.caption("Plan · search · critique · review")
+        mode = theme_ui.render_toggle()
+        st.button(
+            "New research",
+            icon=":material/add:",
+            width="stretch",
+            type="primary",
+            on_click=_new,
+        )
 
-        st.caption("History")
-        st.markdown(_LIST_CSS + (_highlight_css(current) if current else ""), unsafe_allow_html=True)
+        st.markdown(f"**History** · {len(runs)}")
+        st.markdown(
+            _LIST_CSS + (_highlight_css(current, mode) if current else ""),
+            unsafe_allow_html=True,
+        )
         if not runs:
-            st.caption("No runs yet.")
+            st.caption("No runs yet. Ask a question to get started.")
 
         pending = st.session_state.get(PENDING_KEY)
         if pending and pending not in {r["thread_id"] for r in runs}:
@@ -124,13 +142,14 @@ def render(
             else:
                 _run_row(run)
 
-        st.divider()
+        st.caption("Observability")
         if tracing_enabled:
             st.link_button(
                 "LangSmith traces",
                 "https://smith.langchain.com",
                 icon=":material/monitoring:",
-                use_container_width=True,
+                width="stretch",
             )
         else:
             st.caption("LangSmith tracing is off on the API server.")
+    return mode
