@@ -26,6 +26,13 @@ def _css(mode: str) -> str:
         active_bg = "rgba(110, 168, 254, .16)"
         done_text, done_bg, done_border, done_dot = "#3dd68c", "rgba(26, 127, 55, .16)", "rgba(61, 214, 140, .35)", "#3dd68c"
         wait_text, fail_text = "#e3b341", "#ff7b72"
+        takeaway_bg = "linear-gradient(135deg, rgba(110,168,254,.14), rgba(110,168,254,.05))"
+        takeaway_border = "rgba(110, 168, 254, .35)"
+        takeaway_label = "#8bbbff"
+        cite_bg = "rgba(110, 168, 254, .18)"
+        cite_color = "#8bbbff"
+        bar_track = "rgba(232, 238, 247, .12)"
+        muted = "#9aabc2"
     else:
         hero_bg = "radial-gradient(1200px 220px at 0% 0%, rgba(29, 110, 240, .10), transparent 55%), linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)"
         hero_border = "rgba(29, 110, 240, .14)"
@@ -48,6 +55,13 @@ def _css(mode: str) -> str:
         active_bg = "rgba(29, 110, 240, .10)"
         done_text, done_bg, done_border, done_dot = "#146c43", "rgba(26, 127, 55, .08)", "rgba(26, 127, 55, .28)", "#1a7f37"
         wait_text, fail_text = "#8a5b00", "#a1282e"
+        takeaway_bg = "linear-gradient(135deg, rgba(29,110,240,.10), rgba(29,110,240,.03))"
+        takeaway_border = "rgba(29, 110, 240, .28)"
+        takeaway_label = "#1d6ef0"
+        cite_bg = "rgba(29, 110, 240, .12)"
+        cite_color = "#0b4db8"
+        bar_track = "rgba(21, 32, 51, .08)"
+        muted = "#5b6b84"
 
     return f"""
 <style>
@@ -137,12 +151,106 @@ header[data-testid="stHeader"] {{ background: transparent; }}
     font-size: 0.82rem; color: {score}; font-weight: 600;
 }}
 
-.st-key-answer p, .st-key-answer li {{
+.report-header {{ margin-bottom: .35rem; }}
+
+.takeaway {{
+    margin: .15rem 0 1.15rem;
+    padding: 1rem 1.1rem;
+    border-radius: 14px;
+    border: 1px solid {takeaway_border};
+    background: {takeaway_bg};
+}}
+.takeaway-label {{
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: {takeaway_label};
+    margin-bottom: .4rem;
+}}
+.takeaway-body {{
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.12rem;
+    line-height: 1.65;
+}}
+
+.st-key-answer {{
+    padding: .35rem .2rem 1rem;
+}}
+.st-key-answer p, .st-key-answer li, .takeaway-body {{
     font-family: Georgia, "Times New Roman", serif;
     font-size: 1.05rem; line-height: 1.75;
 }}
-.st-key-answer {{
-    padding: .25rem .15rem 1rem;
+.st-key-answer .report-h2 {{
+    font-family: inherit;
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 1.35rem 0 .55rem;
+    padding-bottom: .35rem;
+    border-bottom: 1px solid {panel_border};
+}}
+.st-key-answer .cite, .takeaway-body .cite {{
+    display: inline-block;
+    padding: 0 .38rem;
+    margin: 0 .1rem;
+    border-radius: 999px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.45;
+    vertical-align: .05em;
+    background: {cite_bg};
+    color: {cite_color};
+}}
+
+.source-card {{
+    margin: 0 0 .7rem;
+    padding: .85rem 1rem;
+    border-radius: 12px;
+    border: 1px solid {source_border};
+    background: {source_bg};
+}}
+.source-card .src-top {{ display: flex; gap: .75rem; align-items: flex-start; }}
+.source-card .src-badge {{
+    flex: 0 0 auto;
+    min-width: 2rem;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 700;
+    font-size: 0.85rem;
+    color: {score};
+    padding-top: .1rem;
+}}
+.source-card .src-main {{ flex: 1; min-width: 0; }}
+.source-card .src-title {{
+    font-weight: 600;
+    text-decoration: none;
+    line-height: 1.35;
+}}
+.source-card .src-meta {{
+    margin-top: .25rem;
+    font-size: 0.8rem;
+    color: {muted};
+}}
+.source-card .src-bar {{
+    margin-top: .45rem;
+    height: 4px;
+    border-radius: 999px;
+    background: {bar_track};
+    overflow: hidden;
+}}
+.source-card .src-bar > span {{
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: {score};
+}}
+.source-card .src-excerpt {{
+    margin: .65rem 0 0;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    color: {muted};
 }}
 </style>
 """

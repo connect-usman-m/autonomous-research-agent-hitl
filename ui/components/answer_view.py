@@ -1,12 +1,6 @@
 import streamlit as st
 
-from components.format import source_md
-
-
-def _export_markdown(view) -> str:
-    lines = [f"# {view.question}", "", view.final_answer, "", "## Sources", ""]
-    lines += [f"{i}. [{s.get('title') or s.get('url')}]({s.get('url')})" for i, s in enumerate(view.sources, 1)]
-    return "\n".join(lines)
+from components import report
 
 
 def _token_line(view) -> str:
@@ -15,48 +9,76 @@ def _token_line(view) -> str:
     return f"{view.tokens_in:,} in · {view.tokens_out:,} out · {view.tokens:,} total"
 
 
+def _render_brief(view) -> None:
+    takeaway, body = report.split_takeaway(view.final_answer or "")
+    with st.container(key="answer", border=True):
+        if takeaway:
+            st.markdown(
+                f'<div class="takeaway">'
+                f'<div class="takeaway-label">Key takeaway</div>'
+                f'<div class="takeaway-body">{report.html_with_citations(takeaway)}</div>'
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        if body:
+            st.markdown(report.prepare_body(body), unsafe_allow_html=True)
+        elif not takeaway:
+            st.caption("No answer was stored for this run.")
+
+
 def render(view) -> None:
-    st.badge("Completed", icon=":material/check_circle:", color="green")
+    band, band_color = report.confidence_band(view.confidence)
+    conf_text = f"{view.confidence:.2f}" if view.confidence is not None else "—"
+
+    st.markdown("#### Research brief")
+    meta = st.container(horizontal=True, gap="small")
+    meta.badge(f"{band} confidence", icon=":material/psychology:", color=band_color)
+    meta.badge(f"{len(view.sources)} sources", icon=":material/link:", color="blue")
+    st.caption(
+        f"**{conf_text}** confidence · **{view.duration_s:.0f}s**"
+        + (f" · **{view.tokens:,}** tokens" if view.tokens else "")
+    )
 
     cols = st.columns(4)
-    cols[0].metric("Confidence", f"{view.confidence:.2f}" if view.confidence is not None else "—")
+    cols[0].metric("Confidence", conf_text)
     cols[1].metric("Sources", len(view.sources))
     cols[2].metric("Duration", f"{view.duration_s:.0f}s")
     token_help = f"{view.tokens_in:,} input · {view.tokens_out:,} output" if view.tokens else None
     cols[3].metric("Tokens", f"{view.tokens:,}" if view.tokens else "—", help=token_help)
 
     tab_answer, tab_sources, tab_details = st.tabs(
-        [":material/article: Answer", f":material/link: Sources ({len(view.sources)})", ":material/info: Run details"]
+        [
+            ":material/article: Brief",
+            f":material/link: Sources ({len(view.sources)})",
+            ":material/info: Run details",
+        ]
     )
 
     with tab_answer:
-        with st.container(key="answer", border=True):
-            st.markdown(view.final_answer)
-        left, right, _ = st.columns([1, 1, 3])
-        left.download_button(
+        _render_brief(view)
+        actions = st.container(horizontal=True, gap="small")
+        actions.download_button(
             "Export .md",
-            data=_export_markdown(view),
+            data=report.export_markdown(view),
             file_name=f"research-{view.thread_id}.md",
             mime="text/markdown",
             icon=":material/download:",
-            width="stretch",
         )
         if view.langsmith_url:
-            right.link_button(
+            actions.link_button(
                 "View trace",
                 view.langsmith_url,
                 icon=":material/monitoring:",
-                width="stretch",
             )
 
     with tab_sources:
         if not view.sources:
             st.caption("No sources were stored for this run.")
         for i, source in enumerate(view.sources, 1):
-            st.markdown(source_md(i, source), unsafe_allow_html=True)
-            if source.get("content"):
-                with st.expander("Excerpt"):
-                    st.write(source["content"][:700])
+            st.markdown(report.source_card_html(i, source), unsafe_allow_html=True)
+            if source.get("content") and len(source["content"]) > 180:
+                with st.expander(f"Full excerpt · [{i}]"):
+                    st.write(source["content"][:1200])
 
     with tab_details:
         st.markdown(
