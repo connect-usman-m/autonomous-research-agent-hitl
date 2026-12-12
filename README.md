@@ -2,6 +2,8 @@
 
 An agent that plans web searches, gathers sources, judges its own evidence, and **stops to ask a human when it is not confident**, then writes a cited answer. Built with LangGraph, FastAPI, Streamlit, SQLite and LangSmith, and packaged with Docker.
 
+**Live demo:** https://ara-ui.onrender.com (free hosting: if it has been idle, the first load takes about a minute while the API wakes up).
+
 ## Overview
 
 Give the agent a research question. It breaks the question into search queries, runs them, and has a "critic" score how trustworthy the evidence is. Then one of two things happens:
